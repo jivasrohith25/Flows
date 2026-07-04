@@ -1,0 +1,142 @@
+#cloud-config
+package_update: true
+package_upgrade: false
+timezone: ${timezone}
+
+packages:
+  - curl
+  - git
+  - jq
+  - unzip
+  - ca-certificates
+  - apt-transport-https
+
+write_files:
+  - path: /usr/local/bin/flows-bootstrap.sh
+    permissions: '0755'
+    owner: root:root
+    content: |
+      #!/usr/bin/env bash
+      set -euo pipefail
+
+      exec > >(tee -a /var/log/flows-bootstrap.log) 2>&1
+
+      export PROJECT_NAME="${project_name}"
+      export K3S_CHANNEL="${k3s_channel}"
+      export K3S_DISABLE_TRAEFIK="${k3s_disable_traefik}"
+      export INSTALL_METRICS_SERVER="${install_metrics_server}"
+
+      /bin/bash /opt/flows/k3s-setup.sh
+
+  - path: /opt/flows/k3s-setup.sh
+    permissions: '0755'
+    owner: root:root
+    content: |
+      #!/usr/bin/env bash
+      set -euo pipefail
+
+      exec > >(tee -a /var/log/flows-bootstrap.log) 2>&1
+
+      echo "[flows] Starting bootstrap at $(date -Iseconds)"
+
+      export DEBIAN_FRONTEND=noninteractive
+
+      apt-get update -y
+      apt-get install -y curl git jq unzip ca-certificates apt-transport-https
+
+      if ! command -v k3s >/dev/null 2>&1; then
+        echo "[flows] Installing k3s..."
+        INSTALL_K3S_CHANNEL="$${K3S_CHANNEL:-stable}" \
+        INSTALL_K3S_EXEC="server --write-kubeconfig-mode 644 $${K3S_DISABLE_TRAEFIK:+--disable traefik}" \
+          curl -sfL https://get.k3s.io | sh -
+      fi
+
+      echo "[flows] Waiting for k3s node readiness..."
+      export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+      for _ in $(seq 1 60); do
+        if kubectl get nodes >/dev/null 2>&1; then
+          break
+        fi
+        sleep 5
+      done
+
+      if ! command -v helm >/dev/null 2>&1; then
+        echo "[flows] Installing Helm..."
+        curl https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
+      fi
+
+      kubectl create namespace flows-system --dry-run=client -o yaml | kubectl apply -f -
+      kubectl create namespace flows-apps --dry-run=client -o yaml | kubectl apply -f -
+      kubectl create namespace ingress-nginx --dry-run=client -o yaml | kubectl apply -f -
+      kubectl create namespace cert-manager --dry-run=client -o yaml | kubectl apply -f -
+      kubectl create namespace monitoring --dry-run=client -o yaml | kubectl apply -f -
+
+      helm repo add ingress-nginx https://kubernetes.github.io/ingress-nginx || true
+      helm repo add jetstack https://charts.jetstack.io || true
+      helm repo add metrics-server https://kubernetes-sigs.github.io/metrics-server/ || true
+      helm repo update
+
+      echo "[flows] Installing ingress-nginx..."
+      helm upgrade --install ingress-nginx ingress-nginx/ingress-nginx \
+        --namespace ingress-nginx \
+        --set controller.service.type=LoadBalancer \
+        --set controller.publishService.enabled=true \
+        --wait
+
+      echo "[flows] Installing cert-manager..."
+      helm upgrade --install cert-manager jetstack/cert-manager \
+        --namespace cert-manager \
+        --set crds.enabled=true \
+        --wait
+
+      if [ "$${INSTALL_METRICS_SERVER:-true}" = "true" ]; then
+        echo "[flows] Installing metrics-server..."
+        helm upgrade --install metrics-server metrics-server/metrics-server \
+          --namespace kube-system \
+          --set args[0]=--kubelet-insecure-tls \
+          --wait
+      fi
+
+      kubectl apply -f - <<'YAML'
+      apiVersion: v1
+      kind: ServiceAccount
+      metadata:
+        name: flows-controller
+        namespace: flows-system
+      ---
+      apiVersion: rbac.authorization.k8s.io/v1
+      kind: ClusterRole
+      metadata:
+        name: flows-controller
+      rules:
+        - apiGroups: [""]
+          resources: ["namespaces", "services", "pods", "secrets", "configmaps"]
+          verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+        - apiGroups: ["apps"]
+          resources: ["deployments"]
+          verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+        - apiGroups: ["networking.k8s.io"]
+          resources: ["ingresses", "networkpolicies"]
+          verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+        - apiGroups: ["autoscaling"]
+          resources: ["horizontalpodautoscalers"]
+          verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+      ---
+      apiVersion: rbac.authorization.k8s.io/v1
+      kind: ClusterRoleBinding
+      metadata:
+        name: flows-controller
+      subjects:
+        - kind: ServiceAccount
+          name: flows-controller
+          namespace: flows-system
+      roleRef:
+        apiGroup: rbac.authorization.k8s.io
+        kind: ClusterRole
+        name: flows-controller
+      YAML
+
+      echo "[flows] Bootstrap complete at $(date -Iseconds)"
+
+runcmd:
+  - [ bash, -lc, "/usr/local/bin/flows-bootstrap.sh" ]
