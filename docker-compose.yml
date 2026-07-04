@@ -1,0 +1,139 @@
+# ═══════════════════════════════════════════════════════════
+# Flows — Local Development Environment
+# ═══════════════════════════════════════════════════════════
+# Usage: docker compose up -d
+#
+# Services:
+#   - postgres:  localhost:5432  (PostgreSQL 16)
+#   - redis:     localhost:6379  (Redis 7)
+#   - registry:  localhost:5000  (Local Docker Registry)
+#   - api:       localhost:3001  (Fastify API)
+#   - worker:    (BullMQ Build Worker)
+#   - web:       localhost:5173  (Vite Dev Server)
+# ═══════════════════════════════════════════════════════════
+
+services:
+  # ─── PostgreSQL ─────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    container_name: flows-postgres
+    environment:
+      POSTGRES_USER: flows
+      POSTGRES_PASSWORD: flows_dev
+      POSTGRES_DB: flows
+    ports:
+      - "5432:5432"
+    volumes:
+      - flows_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U flows -d flows"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - flows-net
+
+  # ─── Redis ─────────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: flows-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - flows_redisdata:/data
+    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - flows-net
+
+  # ─── Local Docker Registry ────────────────────────────
+  registry:
+    image: registry:2
+    container_name: flows-registry
+    ports:
+      - "5000:5000"
+    volumes:
+      - flows_registry:/var/lib/registry
+    environment:
+      REGISTRY_STORAGE_DELETE_ENABLED: "true"
+    networks:
+      - flows-net
+
+  # ─── API Server ───────────────────────────────────────
+  api:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.api
+    container_name: flows-api
+    ports:
+      - "3001:3001"
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql://flows:flows_dev@postgres:5432/flows
+      REDIS_URL: redis://redis:6379
+      NODE_ENV: development
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - flows-net
+    restart: unless-stopped
+
+  # ─── Build Worker ─────────────────────────────────────
+  worker:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.worker
+    container_name: flows-worker
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql://flows:flows_dev@postgres:5432/flows
+      REDIS_URL: redis://redis:6379
+      NODE_ENV: development
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - flows-net
+    restart: unless-stopped
+
+  # ─── Frontend ─────────────────────────────────────────
+  web:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.web
+    container_name: flows-web
+    ports:
+      - "5173:80"
+    depends_on:
+      - api
+    networks:
+      - flows-net
+    restart: unless-stopped
+
+# ─── Volumes ──────────────────────────────────────────────
+volumes:
+  flows_pgdata:
+    driver: local
+  flows_redisdata:
+    driver: local
+  flows_registry:
+    driver: local
+
+# ─── Network ─────────────────────────────────────────────
+networks:
+  flows-net:
+    driver: bridge

@@ -1,0 +1,46 @@
+# ═══════════════════════════════════════════════════════════
+# Flows — Development Overrides (Hot Reload)
+# ═══════════════════════════════════════════════════════════
+# Usage: docker compose -f docker-compose.yml -f docker-compose.dev.yml up
+#
+# Mounts source code for hot-reload development
+
+services:
+  api:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.api
+      target: deps
+    command: npx tsx watch apps/api/src/server.ts
+    volumes:
+      - ./apps/api/src:/app/apps/api/src:ro
+      - ./tsconfig.base.json:/app/tsconfig.base.json:ro
+    environment:
+      NODE_ENV: development
+      LOG_LEVEL: debug
+
+  worker:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.worker
+      target: deps
+    command: npx tsx watch apps/api/src/workers/build.worker.ts
+    volumes:
+      - ./apps/api/src:/app/apps/api/src:ro
+      - ./tsconfig.base.json:/app/tsconfig.base.json:ro
+    environment:
+      NODE_ENV: development
+      LOG_LEVEL: debug
+
+  web:
+    image: node:20-alpine
+    working_dir: /app
+    command: npm run dev --workspace=apps/web -- --host
+    volumes:
+      - ./:/app
+      - /app/node_modules
+      - /app/apps/web/node_modules
+    ports:
+      - "5173:5173"
+    environment:
+      NODE_ENV: development

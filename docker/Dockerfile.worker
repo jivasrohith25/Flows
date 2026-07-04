@@ -1,0 +1,54 @@
+# ═══════════════════════════════════════════════════════════
+# Flows Build Worker — Includes Pack CLI for Buildpacks
+# ═══════════════════════════════════════════════════════════
+
+# Stage 1: Install dependencies
+FROM node:20-alpine AS deps
+WORKDIR /app
+
+COPY package.json turbo.json tsconfig.base.json ./
+COPY apps/api/package.json ./apps/api/
+
+RUN npm ci --workspace=apps/api --include-workspace-root
+
+# Stage 2: Build
+FROM node:20-alpine AS builder
+WORKDIR /app
+
+COPY --from=deps /app/node_modules ./node_modules
+COPY --from=deps /app/apps/api/node_modules ./apps/api/node_modules
+COPY package.json turbo.json tsconfig.base.json ./
+COPY apps/api/ ./apps/api/
+
+RUN npx turbo run build --filter=@flows/api
+
+# Stage 3: Production with Pack CLI + Docker CLI
+FROM node:20-alpine AS runner
+WORKDIR /app
+
+ENV NODE_ENV=production
+
+# Install Docker CLI (for pushing images) and git (for cloning repos)
+RUN apk add --no-cache docker-cli git curl
+
+# Install Pack CLI (Cloud Native Buildpacks)
+RUN curl -sSL "https://github.com/buildpacks/pack/releases/download/v0.35.1/pack-v0.35.1-linux-arm64.tgz" | tar -xz -C /usr/local/bin/ || \
+    curl -sSL "https://github.com/buildpacks/pack/releases/download/v0.35.1/pack-v0.35.1-linux.tgz" | tar -xz -C /usr/local/bin/
+
+# Security: run as non-root (but needs docker group access)
+RUN addgroup --system flows && \
+    adduser --system --ingroup flows flows
+
+COPY --from=builder --chown=flows:flows /app/apps/api/dist ./dist
+COPY --from=builder --chown=flows:flows /app/apps/api/package.json ./
+COPY --from=builder --chown=flows:flows /app/node_modules ./node_modules
+
+# Create workspace directory for builds
+RUN mkdir -p /tmp/flows-builds && chown flows:flows /tmp/flows-builds
+
+USER flows
+
+HEALTHCHECK --interval=30s --timeout=5s --retries=3 \
+  CMD node -e "process.exit(0)"
+
+CMD ["node", "dist/workers/build.worker.js"]

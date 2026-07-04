@@ -1,0 +1,38 @@
+{
+  "name": "flows",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Open-source self-hosted PaaS platform — deploy apps from GitHub to your own k3s cluster",
+  "author": "jivasrohith25",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/jivasrohith25/Flows.git"
+  },
+  "workspaces": [
+    "apps/*",
+    "cli"
+  ],
+  "scripts": {
+    "dev": "turbo run dev",
+    "build": "turbo run build",
+    "lint": "turbo run lint",
+    "type-check": "turbo run type-check",
+    "format": "prettier --write \"**/*.{ts,tsx,js,jsx,json,md,css}\"",
+    "format:check": "prettier --check \"**/*.{ts,tsx,js,jsx,json,md,css}\"",
+    "clean": "turbo run clean",
+    "db:migrate": "npm run migrate --workspace=apps/api",
+    "db:seed": "npm run seed --workspace=apps/api",
+    "db:push": "npm run db:push --workspace=apps/api"
+  },
+  "devDependencies": {
+    "turbo": "^2.5.0",
+    "prettier": "^3.3.0",
+    "typescript": "^5.7.0"
+  },
+  "engines": {
+    "node": ">=20.0.0",
+    "npm": ">=10.0.0"
+  },
+  "packageManager": "npm@10.8.0"
+}
