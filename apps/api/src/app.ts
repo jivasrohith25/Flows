@@ -12,6 +12,7 @@ import authRoutes from './routes/auth/github.js';
 import appRoutes from './routes/apps/index.js';
 import webhookRoutes from './routes/webhooks/github.js';
 import deploymentRoutes from './routes/deployments/index.js';
+import wsRoutes from './routes/ws/index.js';
 
 export async function buildApp(): Promise<FastifyInstance> {
   const app = Fastify({
@@ -170,6 +171,9 @@ export async function buildApp(): Promise<FastifyInstance> {
 
   // --- Deployment Routes (D7 - Deploy Management) -------------------------
   await app.register(deploymentRoutes);
+
+  // --- WebSocket Routes (D9 - Real-time Streaming) ------------------------
+  await app.register(wsRoutes);
 
   // --- Future Routes -----------------------------------------------------
   // - /api/metrics/*       (D10 - Metrics proxy)

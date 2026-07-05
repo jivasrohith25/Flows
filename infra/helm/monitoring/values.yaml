@@ -1,0 +1,182 @@
+# ═══════════════════════════════════════════════════════════════════════
+# Flows Monitoring Stack — Values
+# ═══════════════════════════════════════════════════════════════════════
+# Install with:
+#   helm upgrade --install flows-monitoring ./infra/helm/monitoring -n flows-monitoring --create-namespace
+# ═══════════════════════════════════════════════════════════════════════
+
+# ─── Prometheus ────────────────────────────────────────────────────
+prometheus:
+  enabled: true
+  namespace: flows-monitoring
+  releaseName: prometheus
+  chart: prometheus-community/kube-prometheus-stack
+  version: "62.0.0"
+  values:
+    defaultRules:
+      create: true
+    alertmanager:
+      enabled: false
+    grafana:
+      enabled: false # deployed separately
+    prometheus:
+      prometheusSpec:
+        retention: 7d
+        resources:
+          requests:
+            cpu: 200m
+            memory: 512Mi
+          limits:
+            cpu: 500m
+            memory: 1Gi
+        additionalScrapeConfigs:
+          - job_name: 'flows-api'
+            static_configs:
+              - targets: ['flows-api:3001']
+            metrics_path: /api/metrics
+          - job_name: 'flows-worker'
+            static_configs:
+              - targets: ['flows-worker:3002']
+            metrics_path: /metrics
+
+# ─── Grafana ───────────────────────────────────────────────────────
+grafana:
+  enabled: true
+  namespace: flows-monitoring
+  releaseName: grafana
+  chart: grafana/grafana
+  version: "8.0.0"
+  values:
+    adminPassword: admin # CHANGE IN PRODUCTION
+    persistence:
+      enabled: true
+      size: 10Gi
+    datasources:
+      datasources.yaml:
+        apiVersion: 1
+        datasources:
+          - name: Prometheus
+            type: prometheus
+            url: http://prometheus-kube-prometheus-prometheus.flows-monitoring:9090
+            access: proxy
+            isDefault: true
+          - name: Loki
+            type: loki
+            url: http://loki.flows-monitoring:3100
+            access: proxy
+    dashboardProviders:
+      dashboardproviders.yaml:
+        apiVersion: 1
+        providers:
+          - name: flows
+            orgId: 1
+            type: file
+            disableDeletion: false
+            editable: true
+            options:
+              path: /var/lib/grafana/dashboards/flows
+    dashboards:
+      flows:
+        platform-overview:
+          gnetId: 1860 # Kubernetes cluster monitoring (via Grafana.net)
+          revision: 37
+          datasource: Prometheus
+        flows-app:
+          json: |
+            {
+              "title": "Flows — App Overview",
+              "uid": "flows-app",
+              "panels": [
+                {
+                  "title": "Active Deployments",
+                  "type": "stat",
+                  "gridPos": {"h": 4, "w": 4, "x": 0, "y": 0},
+                  "targets": [{"expr": "count(flows_deployments_total)", "legendFormat": "Total"}]
+                },
+                {
+                  "title": "Build Queue Depth",
+                  "type": "stat",
+                  "gridPos": {"h": 4, "w": 4, "x": 4, "y": 0},
+                  "targets": [{"expr": "flows_queue_depth", "legendFormat": "Queued"}]
+                },
+                {
+                  "title": "Deploy Success Rate (7d)",
+                  "type": "stat",
+                  "gridPos": {"h": 4, "w": 4, "x": 8, "y": 0},
+                  "targets": [{"expr": "rate(flows_deploy_success_total[7d]) / rate(flows_deploy_total[7d]) * 100", "legendFormat": "Success %"}]
+                },
+                {
+                  "title": "Build Duration (p95)",
+                  "type": "gauge",
+                  "gridPos": {"h": 6, "w": 6, "x": 0, "y": 4},
+                  "targets": [{"expr": "histogram_quantile(0.95, sum(rate(flows_build_duration_seconds_bucket[5m])) by (le))", "legendFormat": "p95"}]
+                },
+                {
+                  "title": "Active Apps per User",
+                  "type": "bargauge",
+                  "gridPos": {"h": 6, "w": 6, "x": 6, "y": 4},
+                  "targets": [{"expr": "sum by (user) (flows_apps_active_total)", "legendFormat": "{{user}}"}]
+                }
+              ]
+            }
+
+# ─── Loki ──────────────────────────────────────────────────────────
+loki:
+  enabled: true
+  namespace: flows-monitoring
+  releaseName: loki
+  chart: grafana/loki
+  version: "6.0.0"
+  values:
+    loki:
+      auth_enabled: false
+      commonConfig:
+        replication_factor: 1
+      storage:
+        type: filesystem
+      schemaConfig:
+        configs:
+          - from: 2024-01-01
+            store: tsdb
+            object_store: filesystem
+            schema: v13
+            index:
+              prefix: index_
+              period: 24h
+    singleBinary:
+      replicas: 1
+      resources:
+        requests:
+          cpu: 100m
+          memory: 256Mi
+        limits:
+          cpu: 500m
+          memory: 1Gi
+
+# ─── Promtail ──────────────────────────────────────────────────────
+promtail:
+  enabled: true
+  namespace: flows-monitoring
+  releaseName: promtail
+  chart: grafana/promtail
+  version: "6.16.0"
+  values:
+    config:
+      clients:
+        - url: http://loki.flows-monitoring:3100/loki/api/v1/push
+      snippets:
+        scrapeConfigs:
+          - job_name: kubernetes-pods
+            pipeline_stages:
+              - cri: {}
+            kubernetes_sd_configs:
+              - role: pod
+            relabel_configs:
+              - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name]
+                target_label: app
+              - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_instance]
+                target_label: app_id
+              - source_labels: [__meta_kubernetes_namespace]
+                target_label: namespace
+              - source_labels: [__meta_kubernetes_pod_container_name]
+                target_label: container

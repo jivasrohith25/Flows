@@ -21,6 +21,7 @@ import { deployments, buildLogs } from '../db/schema.js';
 import { eq } from 'drizzle-orm';
 import { logger } from './logger.js';
 import { config } from './config.js';
+import { broadcastLogLine } from '../routes/ws/index.js';
 
 // Paketo builder image — uses the base builder for smaller image size.
 // Switch to 'paketobuildpacks/builder:full' if your app needs compilers.
@@ -211,7 +212,7 @@ function cloneRepo(cloneUrl: string, _branch: string, commitSha: string, workDir
 }
 
 /**
- * Insert a build log row.
+ * Insert a build log row and broadcast it via WebSocket.
  */
 async function appendLog(
   deploymentId: string,
@@ -222,6 +223,8 @@ async function appendLog(
   if (!content.trim()) return;
   try {
     await db.insert(buildLogs).values({ deploymentId, lineNumber, content, stream });
+    // Broadcast to WebSocket subscribers
+    broadcastLogLine(deploymentId, lineNumber, content, stream);
   } catch (err: unknown) {
     logger.error({ err, deploymentId }, 'Failed to save build log');
   }

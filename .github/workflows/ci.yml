@@ -1,0 +1,234 @@
+# ═══════════════════════════════════════════════════════════════════════
+# Flows — CI Pipeline
+# ═══════════════════════════════════════════════════════════════════════
+# Runs on every push and PR to master/main.
+#
+# Stages:
+#   1. Lint & Type-check — ESLint + TypeScript compilation
+#   2. Test — Vitest unit/integration tests
+#   3. Build — Verify API & web build successfully
+#   4. Docker — Build and push Docker images (on master only)
+# ═══════════════════════════════════════════════════════════════════════
+
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+    tags: ['v*']
+  pull_request:
+    branches: [master, main]
+
+env:
+  NODE_VERSION: '20'
+  TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+  TURBO_TEAM: ${{ vars.TURBO_TEAM }}
+
+jobs:
+  # ─── Lint & Type-check ──────────────────────────────────────────
+  quality:
+    name: Lint & Type-Check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: flows
+          POSTGRES_PASSWORD: flows_dev
+          POSTGRES_DB: flows
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready -U flows -d flows
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+        env:
+          # Provide mock env vars so the config validator doesn't fail
+          GITHUB_CLIENT_ID: ci_mock
+          GITHUB_CLIENT_SECRET: ci_mock
+          GHCR_TOKEN: ci_mock
+          GHCR_OWNER: ci_mock
+          JWT_SECRET: ci_mock_ci_mock_ci_mock_ci_mock_32
+          ENCRYPTION_KEY: a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2
+
+      - name: TypeScript type-check (API)
+        run: npm run type-check --workspace=apps/api
+        env:
+          GITHUB_CLIENT_ID: ci_mock
+          GITHUB_CLIENT_SECRET: ci_mock
+          GHCR_TOKEN: ci_mock
+          GHCR_OWNER: ci_mock
+          JWT_SECRET: ci_mock_ci_mock_ci_mock_ci_mock_32
+          ENCRYPTION_KEY: a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2
+
+      - name: TypeScript type-check (Web)
+        run: npm run type-check --workspace=apps/web
+
+  # ─── Test ───────────────────────────────────────────────────────
+  test:
+    name: Test
+    needs: quality
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: flows
+          POSTGRES_PASSWORD: flows_dev
+          POSTGRES_DB: flows
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready -U flows -d flows
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run tests
+        run: npm test
+        env:
+          DATABASE_URL: postgresql://flows:flows_dev@localhost:5432/flows
+          GITHUB_CLIENT_ID: ci_mock
+          GITHUB_CLIENT_SECRET: ci_mock
+          GHCR_TOKEN: ci_mock
+          GHCR_OWNER: ci_mock
+          JWT_SECRET: ci_mock_ci_mock_ci_mock_ci_mock_32
+          ENCRYPTION_KEY: a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2
+
+  # ─── Build ──────────────────────────────────────────────────────
+  build:
+    name: Build
+    needs: quality
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build API
+        run: npm run build --workspace=apps/api
+        env:
+          GITHUB_CLIENT_ID: ci_mock
+          GITHUB_CLIENT_SECRET: ci_mock
+          GHCR_TOKEN: ci_mock
+          GHCR_OWNER: ci_mock
+          JWT_SECRET: ci_mock_ci_mock_ci_mock_ci_mock_32
+          ENCRYPTION_KEY: a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2
+
+      - name: Build Web
+        run: npm run build --workspace=apps/web
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: |
+            apps/api/dist
+            apps/web/dist
+
+  # ─── Docker Images (master only) ───────────────────────────────
+  docker:
+    name: Docker
+    if: github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main'
+    needs: [test, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push API image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile.api
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository }}/api:latest
+            ghcr.io/${{ github.repository }}/api:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Build and push Worker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile.worker
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository }}/worker:latest
+            ghcr.io/${{ github.repository }}/worker:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Build and push Web image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile.web
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository }}/web:latest
+            ghcr.io/${{ github.repository }}/web:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

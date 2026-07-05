@@ -28,6 +28,9 @@ import {
 } from 'lucide-react';
 import { useAuthStore } from './store/auth.js';
 import { LoginPage } from './pages/LoginPage.js';
+import { DashboardPage } from './pages/DashboardPage.js';
+import { AppsPage } from './pages/AppsPage.js';
+import { AppDetailPage } from './pages/AppDetailPage.js';
 
 // ─── Query Client ──────────────────────────────────────────────────
 
@@ -158,93 +161,7 @@ function RootLayout() {
   );
 }
 
-// ─── Pages ─────────────────────────────────────────────────────────
-
-function DashboardPage() {
-  return (
-    <div className="page animate-fade-in">
-      <div className="page__header">
-        <h1 className="page__title">Dashboard</h1>
-        <p className="page__subtitle">Overview of your deployments and infrastructure</p>
-      </div>
-
-      <div className="stats-grid">
-        <div className="stat-card glass-card">
-          <div className="stat-card__icon" style={{ background: 'var(--accent-blue-muted)' }}>
-            <Box size={20} style={{ color: 'var(--accent-blue)' }} />
-          </div>
-          <div className="stat-card__content">
-            <span className="stat-card__value">0</span>
-            <span className="stat-card__label">Total Apps</span>
-          </div>
-        </div>
-        <div className="stat-card glass-card">
-          <div className="stat-card__icon" style={{ background: 'var(--success-muted)' }}>
-            <Activity size={20} style={{ color: 'var(--success)' }} />
-          </div>
-          <div className="stat-card__content">
-            <span className="stat-card__value">0</span>
-            <span className="stat-card__label">Active Deploys</span>
-          </div>
-        </div>
-        <div className="stat-card glass-card">
-          <div className="stat-card__icon" style={{ background: 'var(--accent-purple-muted)' }}>
-            <Rocket size={20} style={{ color: 'var(--accent-purple)' }} />
-          </div>
-          <div className="stat-card__content">
-            <span className="stat-card__value">--</span>
-            <span className="stat-card__label">Avg Build Time</span>
-          </div>
-        </div>
-        <div className="stat-card glass-card">
-          <div className="stat-card__icon" style={{ background: 'var(--accent-cyan-muted)' }}>
-            <LayoutDashboard size={20} style={{ color: 'var(--accent-cyan)' }} />
-          </div>
-          <div className="stat-card__content">
-            <span className="stat-card__value">--</span>
-            <span className="stat-card__label">Success Rate</span>
-          </div>
-        </div>
-      </div>
-
-      <div className="empty-state glass-card">
-        <Rocket size={48} style={{ color: 'var(--text-muted)', marginBottom: 'var(--space-4)' }} />
-        <h3 style={{ color: 'var(--text-secondary)', marginBottom: 'var(--space-2)' }}>
-          No apps yet
-        </h3>
-        <p style={{ color: 'var(--text-muted)', marginBottom: 'var(--space-6)' }}>
-          Connect a GitHub repository to deploy your first app
-        </p>
-        <Link to="/apps" className="btn btn--primary btn--lg">
-          <Box size={18} />
-          Create Your First App
-        </Link>
-      </div>
-    </div>
-  );
-}
-
-function AppsPage() {
-  return (
-    <div className="page animate-fade-in">
-      <div className="page__header">
-        <div>
-          <h1 className="page__title">Apps</h1>
-          <p className="page__subtitle">Manage your deployed applications</p>
-        </div>
-        <button className="btn btn--primary">
-          <Box size={16} />
-          New App
-        </button>
-      </div>
-      <div className="empty-state glass-card">
-        <Box size={48} style={{ color: 'var(--text-muted)', marginBottom: 'var(--space-4)' }} />
-        <h3 style={{ color: 'var(--text-secondary)' }}>No apps created</h3>
-        <p style={{ color: 'var(--text-muted)' }}>Click "New App" to connect a GitHub repo</p>
-      </div>
-    </div>
-  );
-}
+// ─── Activity Page ─────────────────────────────────────────────────
 
 function ActivityPage() {
   return (
@@ -261,6 +178,8 @@ function ActivityPage() {
     </div>
   );
 }
+
+// ─── Settings Page ─────────────────────────────────────────────────
 
 function SettingsPage() {
   const { user, logout } = useAuthStore();
@@ -320,6 +239,12 @@ const appsRoute = createRoute({
   component: AppsPage,
 });
 
+const appDetailRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/apps/$id',
+  component: AppDetailPage,
+});
+
 const activityRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/activity',
@@ -335,6 +260,7 @@ const settingsRoute = createRoute({
 const routeTree = rootRoute.addChildren([
   indexRoute,
   appsRoute,
+  appDetailRoute,
   activityRoute,
   settingsRoute,
 ]);
