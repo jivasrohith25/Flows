@@ -1,3 +1,12 @@
+/**
+ * Flows Dashboard — Root Application.
+ *
+ * On mount, checks for an existing auth session. If the user is
+ * authenticated, renders the sidebar layout with dashboard/apps/
+ * activity/settings routes. Otherwise shows the login page.
+ */
+
+import { useEffect } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   createRouter,
@@ -6,6 +15,7 @@ import {
   RouterProvider,
   Outlet,
   Link,
+  useNavigate,
 } from '@tanstack/react-router';
 import {
   Rocket,
@@ -14,9 +24,13 @@ import {
   Settings,
   Github,
   Activity,
+  LogOut,
 } from 'lucide-react';
+import { useAuthStore } from './store/auth.js';
+import { LoginPage } from './pages/LoginPage.js';
 
-// ─── Query Client ───────────────────────────────────────────────
+// ─── Query Client ──────────────────────────────────────────────────
+
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
@@ -27,61 +41,125 @@ const queryClient = new QueryClient({
   },
 });
 
-// ─── Root Layout ────────────────────────────────────────────────
-function RootLayout() {
+// ─── Auth Guard ────────────────────────────────────────────────────
+
+function AuthGuard({ children }: { children: React.ReactNode }) {
+  const { isAuthenticated, isLoading } = useAuthStore();
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    if (!isLoading && !isAuthenticated) {
+      // Let the router handle this through the components
+    }
+  }, [isAuthenticated, isLoading, navigate]);
+
+  if (isLoading) {
+    return (
+      <div className="loading-screen">
+        <div className="loading-spinner" />
+        <p>Checking authentication...</p>
+      </div>
+    );
+  }
+
+  if (!isAuthenticated) {
+    return <LoginPage />;
+  }
+
+  return <>{children}</>;
+}
+
+// ─── Sidebar ───────────────────────────────────────────────────────
+
+function Sidebar() {
+  const { user, logout } = useAuthStore();
+
   return (
-    <div style={{ display: 'flex', minHeight: '100vh' }}>
-      {/* Sidebar */}
-      <aside className="sidebar">
-        <div className="sidebar__header">
-          <div className="sidebar__logo">
-            <Rocket size={24} style={{ color: 'var(--accent-blue)' }} />
-            <span className="sidebar__title">Flows</span>
+    <aside className="sidebar">
+      <div className="sidebar__header">
+        <div className="sidebar__logo">
+          <Rocket size={24} style={{ color: 'var(--accent-blue)' }} />
+          <span className="sidebar__title">Flows</span>
+        </div>
+        <span className="sidebar__version">v0.1.0</span>
+      </div>
+
+      <nav className="sidebar__nav">
+        <Link
+          to="/"
+          className="sidebar__link"
+          activeProps={{ className: 'sidebar__link sidebar__link--active' }}
+          activeOptions={{ exact: true }}
+        >
+          <LayoutDashboard size={18} />
+          <span>Dashboard</span>
+        </Link>
+        <Link
+          to="/apps"
+          className="sidebar__link"
+          activeProps={{ className: 'sidebar__link sidebar__link--active' }}
+        >
+          <Box size={18} />
+          <span>Apps</span>
+        </Link>
+        <Link
+          to="/activity"
+          className="sidebar__link"
+          activeProps={{ className: 'sidebar__link sidebar__link--active' }}
+        >
+          <Activity size={18} />
+          <span>Activity</span>
+        </Link>
+        <Link
+          to="/settings"
+          className="sidebar__link"
+          activeProps={{ className: 'sidebar__link sidebar__link--active' }}
+        >
+          <Settings size={18} />
+          <span>Settings</span>
+        </Link>
+      </nav>
+
+      <div className="sidebar__footer">
+        {user && (
+          <div className="sidebar__user">
+            <img
+              src={user.avatarUrl ?? `https://avatars.githubusercontent.com/u/${user.githubId}`}
+              alt={user.username}
+              className="sidebar__avatar"
+            />
+            <div className="sidebar__user-info">
+              <span className="sidebar__user-name">{user.displayName ?? user.username}</span>
+              <span className="sidebar__user-username">@{user.username}</span>
+            </div>
           </div>
-          <span className="sidebar__version">v0.1.0</span>
-        </div>
-
-        <nav className="sidebar__nav">
-          <Link to="/" className="sidebar__link" activeProps={{ className: 'sidebar__link sidebar__link--active' }}>
-            <LayoutDashboard size={18} />
-            <span>Dashboard</span>
-          </Link>
-          <Link to="/apps" className="sidebar__link" activeProps={{ className: 'sidebar__link sidebar__link--active' }}>
-            <Box size={18} />
-            <span>Apps</span>
-          </Link>
-          <Link to="/activity" className="sidebar__link" activeProps={{ className: 'sidebar__link sidebar__link--active' }}>
-            <Activity size={18} />
-            <span>Activity</span>
-          </Link>
-          <Link to="/settings" className="sidebar__link" activeProps={{ className: 'sidebar__link sidebar__link--active' }}>
-            <Settings size={18} />
-            <span>Settings</span>
-          </Link>
-        </nav>
-
-        <div className="sidebar__footer">
-          <a
-            href="https://github.com/jivasrohith25/Flows"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="sidebar__link"
-          >
-            <Github size={18} />
-            <span>GitHub</span>
-          </a>
-        </div>
-      </aside>
-
-      {/* Main content */}
-      <main className="main-content">
-        <Outlet />
-      </main>
-    </div>
+        )}
+        <button className="sidebar__link sidebar__logout" onClick={() => logout()}>
+          <LogOut size={18} />
+          <span>Sign Out</span>
+        </button>
+      </div>
+    </aside>
   );
 }
 
-// ─── Placeholder Pages ──────────────────────────────────────────
+// ─── Root Layout ───────────────────────────────────────────────────
+
+function RootLayout() {
+  return (
+    <AuthGuard>
+      <div style={{ display: 'flex', minHeight: '100vh' }}>
+        <Sidebar />
+        <main className="main-content">
+          <Outlet />
+        </main>
+      </div>
+    </AuthGuard>
+  );
+}
+
+// ─── Pages ─────────────────────────────────────────────────────────
+
 function DashboardPage() {
   return (
     <div className="page animate-fade-in">
@@ -114,7 +192,7 @@ function DashboardPage() {
             <Rocket size={20} style={{ color: 'var(--accent-purple)' }} />
           </div>
           <div className="stat-card__content">
-            <span className="stat-card__value">—</span>
+            <span className="stat-card__value">--</span>
             <span className="stat-card__label">Avg Build Time</span>
           </div>
         </div>
@@ -123,7 +201,7 @@ function DashboardPage() {
             <LayoutDashboard size={20} style={{ color: 'var(--accent-cyan)' }} />
           </div>
           <div className="stat-card__content">
-            <span className="stat-card__value">—</span>
+            <span className="stat-card__value">--</span>
             <span className="stat-card__label">Success Rate</span>
           </div>
         </div>
@@ -185,24 +263,47 @@ function ActivityPage() {
 }
 
 function SettingsPage() {
+  const { user, logout } = useAuthStore();
+
   return (
     <div className="page animate-fade-in">
       <div className="page__header">
         <h1 className="page__title">Settings</h1>
         <p className="page__subtitle">Account and platform configuration</p>
       </div>
+
       <div className="settings-section glass-card">
         <h3 style={{ marginBottom: 'var(--space-4)' }}>GitHub Connection</h3>
-        <button className="btn btn--secondary">
-          <Github size={16} />
-          Connect GitHub Account
-        </button>
+        {user ? (
+          <div className="settings-user">
+            <img
+              src={user.avatarUrl ?? `https://avatars.githubusercontent.com/u/${user.githubId}`}
+              alt={user.username}
+              className="settings-user__avatar"
+            />
+            <div className="settings-user__info">
+              <strong>{user.displayName}</strong>
+              <span style={{ color: 'var(--text-secondary)', fontSize: 'var(--text-sm)' }}>
+                @{user.username} &middot; {user.email ?? 'no public email'}
+              </span>
+            </div>
+            <button className="btn btn--ghost btn--sm" onClick={() => logout()}>
+              Disconnect
+            </button>
+          </div>
+        ) : (
+          <a href="/api/auth/github/login" className="btn btn--secondary">
+            <Github size={16} />
+            Connect GitHub Account
+          </a>
+        )}
       </div>
     </div>
   );
 }
 
-// ─── Router Setup ───────────────────────────────────────────────
+// ─── Router Setup ──────────────────────────────────────────────────
+
 const rootRoute = createRootRoute({
   component: RootLayout,
 });
@@ -246,8 +347,15 @@ declare module '@tanstack/react-router' {
   }
 }
 
-// ─── App Component ──────────────────────────────────────────────
+// ─── App Component ─────────────────────────────────────────────────
+
 export function App() {
+  const checkSession = useAuthStore((s) => s.checkSession);
+
+  useEffect(() => {
+    checkSession();
+  }, [checkSession]);
+
   return (
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />

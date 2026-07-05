@@ -7,6 +7,11 @@ import websocket from '@fastify/websocket';
 import { config } from './lib/config.js';
 import { logger } from './lib/logger.js';
 import { FlowsError } from './lib/errors.js';
+import authPlugin from './lib/plugins/auth.js';
+import authRoutes from './routes/auth/github.js';
+import appRoutes from './routes/apps/index.js';
+import webhookRoutes from './routes/webhooks/github.js';
+import deploymentRoutes from './routes/deployments/index.js';
 
 export async function buildApp(): Promise<FastifyInstance> {
   const app = Fastify({
@@ -15,11 +20,11 @@ export async function buildApp(): Promise<FastifyInstance> {
     bodyLimit: 5 * 1024 * 1024, // 5MB for webhook payloads
   });
 
-  // ─── Global Plugins ──────────────────────────────────────────────
+  // --- Global Plugins ----------------------------------------------------
 
   await app.register(cors, {
-    origin: config.NODE_ENV === 'development' 
-      ? true 
+    origin: config.NODE_ENV === 'development'
+      ? true
       : [`https://${config.DOMAIN}`, `https://www.${config.DOMAIN}`],
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
@@ -49,7 +54,7 @@ export async function buildApp(): Promise<FastifyInstance> {
     },
   });
 
-  // ─── Request Logging ─────────────────────────────────────────────
+  // --- Request Logging ---------------------------------------------------
 
   app.addHook('onRequest', async (request) => {
     logger.info(
@@ -70,7 +75,7 @@ export async function buildApp(): Promise<FastifyInstance> {
     );
   });
 
-  // ─── Global Error Handler ────────────────────────────────────────
+  // --- Global Error Handler ----------------------------------------------
 
   app.setErrorHandler((error, _request, reply) => {
     // Handle our custom errors
@@ -135,7 +140,7 @@ export async function buildApp(): Promise<FastifyInstance> {
     });
   });
 
-  // ─── Health Check ─────────────────────────────────────────────────
+  // --- Health Check ------------------------------------------------------
 
   app.get('/health', async () => ({
     status: 'ok',
@@ -151,13 +156,23 @@ export async function buildApp(): Promise<FastifyInstance> {
     uptime: process.uptime(),
   }));
 
-  // ─── Routes (registered in later deliverables) ───────────────────
-  // Routes will be registered here as we build each deliverable:
-  // - /api/auth/*      (D4 — GitHub OAuth)
-  // - /api/apps/*      (D4 — App management)
-  // - /api/webhooks/*  (D5 — Webhook receiver)
-  // - /api/deployments/* (D7 — Deploy management)
-  // - /api/metrics/*   (D10 — Metrics proxy)
+  // --- Auth Plugin -------------------------------------------------------
+  await app.register(authPlugin);
+
+  // --- Auth Routes (D4 - GitHub OAuth) -----------------------------------
+  await app.register(authRoutes);
+
+  // --- App Routes (D4 - App CRUD) ----------------------------------------
+  await app.register(appRoutes);
+
+  // --- Webhook Routes (D5 - GitHub Webhook Receiver) ---------------------
+  await app.register(webhookRoutes);
+
+  // --- Deployment Routes (D7 - Deploy Management) -------------------------
+  await app.register(deploymentRoutes);
+
+  // --- Future Routes -----------------------------------------------------
+  // - /api/metrics/*       (D10 - Metrics proxy)
 
   return app;
 }
